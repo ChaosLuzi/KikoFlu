@@ -46,7 +46,7 @@ class StatusBarLyricEnabledNotifier extends StateNotifier<bool> {
 
     if (enabled) {
       _startBackgroundUpdate();
-      _updateLyricInBackground();
+      _syncTimerAndLyric();
     }
   }
 
@@ -69,7 +69,7 @@ class StatusBarLyricEnabledNotifier extends StateNotifier<bool> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_key, true);
       _startBackgroundUpdate();
-      _updateLyricInBackground();
+      _syncTimerAndLyric();
       return true;
     } else {
       _stopBackgroundUpdate();
@@ -83,27 +83,21 @@ class StatusBarLyricEnabledNotifier extends StateNotifier<bool> {
 
   void _startBackgroundUpdate() {
     _stopBackgroundUpdate();
-    _log.captureOutput('[StatusBarLyric] 启动状态栏歌词后台同步');
+    _log.captureOutput('[StatusBarLyric] 启动状态栏歌词事件监听');
 
     // 确保字幕自动加载器处于激活状态
     ref.read(lyricAutoLoaderProvider);
 
-    // 200ms 轮询间隔兼顾实时性与 Android 通知频率限制
-    _positionTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
-      if (AudioPlayerService.instance.playing) {
-        _updateLyricInBackground();
-      }
-    });
-
     _playingSubscription =
         AudioPlayerService.instance.playerStateStream.listen((_) {
-      _updateLyricInBackground();
+      _syncTimerAndLyric();
     });
 
     _trackSubscription =
         AudioPlayerService.instance.currentTrackStream.listen((track) {
       if (track?.id != _lastTrackId) {
         _lastTrackId = track?.id;
+        _stopPositionTimer();
         StatusBarLyricService.instance.clear();
 
         if (track != null) {
@@ -115,6 +109,7 @@ class StatusBarLyricEnabledNotifier extends StateNotifier<bool> {
                 );
           }
         }
+        _syncTimerAndLyric();
       }
     });
 
@@ -123,15 +118,58 @@ class StatusBarLyricEnabledNotifier extends StateNotifier<bool> {
       (previous, next) {
         if ((previous?.isLoading == true && next.isLoading == false) ||
             (previous?.lyrics != next.lyrics && !next.isLoading)) {
-          _updateLyricInBackground();
+          _syncTimerAndLyric();
         }
       },
     );
   }
 
-  void _stopBackgroundUpdate() {
+  /// 仅在“正在播放且当前音轨有字幕”时启动定时器；暂停/定时停止/无字幕时立即销毁定时器，避免后台待机唤醒。
+  void _syncTimerAndLyric() {
+    if (!state) {
+      _stopPositionTimer();
+      StatusBarLyricService.instance.clear();
+      return;
+    }
+
+    final isPlaying = AudioPlayerService.instance.playing;
+    final lyricState = ref.read(lyricControllerProvider);
+
+    if (!isPlaying || lyricState.lyrics.isEmpty) {
+      _stopPositionTimer();
+      StatusBarLyricService.instance.clear();
+      return;
+    }
+
+    _ensurePositionTimerRunning();
+    _updateLyricInBackground(lyricState);
+  }
+
+  void _ensurePositionTimerRunning() {
+    if (_positionTimer != null) return;
+    _positionTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      if (!state || !AudioPlayerService.instance.playing) {
+        _stopPositionTimer();
+        StatusBarLyricService.instance.clear();
+        return;
+      }
+      final lyricState = ref.read(lyricControllerProvider);
+      if (lyricState.lyrics.isEmpty) {
+        _stopPositionTimer();
+        StatusBarLyricService.instance.clear();
+        return;
+      }
+      _updateLyricInBackground(lyricState);
+    });
+  }
+
+  void _stopPositionTimer() {
     _positionTimer?.cancel();
     _positionTimer = null;
+  }
+
+  void _stopBackgroundUpdate() {
+    _stopPositionTimer();
     _playingSubscription?.cancel();
     _playingSubscription = null;
     _trackSubscription?.cancel();
@@ -140,21 +178,7 @@ class StatusBarLyricEnabledNotifier extends StateNotifier<bool> {
     _lyricStateSubscription = null;
   }
 
-  void _updateLyricInBackground() {
-    if (!state) return;
-
-    final isPlaying = AudioPlayerService.instance.playing;
-    if (!isPlaying) {
-      StatusBarLyricService.instance.clear();
-      return;
-    }
-
-    final lyricState = ref.read(lyricControllerProvider);
-    if (lyricState.lyrics.isEmpty) {
-      StatusBarLyricService.instance.clear();
-      return;
-    }
-
+  void _updateLyricInBackground(LyricState lyricState) {
     final currentPosition = AudioPlayerService.instance.position;
     final displayLyrics = lyricState.displayLyrics;
     final currentLyric =
