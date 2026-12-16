@@ -17,6 +17,7 @@ import '../providers/locale_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/update_provider.dart';
 import '../providers/floating_lyric_provider.dart';
+import '../providers/status_bar_lyric_provider.dart';
 import '../services/cache_service.dart';
 import '../services/translation_service.dart';
 import '../utils/snackbar_util.dart';
@@ -220,6 +221,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             Platform.isMacOS ||
             Platform.isIOS)
           _buildFloatingLyricTile(context),
+        if (Platform.isAndroid) _buildStatusBarLyricTile(context),
 
         // 仅在安卓平台显示权限管理
         if (Platform.isAndroid)
@@ -236,6 +238,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             },
           ),
       ],
+    );
+  }
+
+  /// 魅族 Flyme 状态栏歌词开关组件（仅 Android）
+  Widget _buildStatusBarLyricTile(BuildContext context) {
+    final isEnabled = ref.watch(statusBarLyricEnabledProvider);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+
+    return SettingsSwitchTile(
+      icon: Icons.music_note_outlined,
+      title: isZh ? '状态栏歌词 (Flyme)' : 'Status Bar Lyrics (Flyme)',
+      subtitle: isEnabled
+          ? (isZh ? '已开启，播放时在状态栏显示歌词' : 'Enabled for Flyme status bar')
+          : (isZh ? '在状态栏显示当前字幕/歌词（需通知权限）' : 'Show lyrics in status bar (requires notification permission)'),
+      subtitleStyle: TextStyle(
+        color: isEnabled
+            ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.8)
+            : null,
+      ),
+      value: isEnabled,
+      onChanged: (_) async {
+        final ok =
+            await ref.read(statusBarLyricEnabledProvider.notifier).toggle();
+        if (!ok && context.mounted) {
+          SnackBarUtil.showError(
+            context,
+            isZh
+                ? '请先授予通知权限以启用状态栏歌词'
+                : 'Please grant notification permission to enable status bar lyrics',
+          );
+        }
+      },
     );
   }
 

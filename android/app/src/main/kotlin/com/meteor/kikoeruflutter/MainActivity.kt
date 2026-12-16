@@ -12,6 +12,7 @@ import java.net.URI
 
 class MainActivity : AudioServiceActivity() {
     private var floatingLyricPlugin: FloatingLyricPlugin? = null
+    private var statusBarLyricPlugin: StatusBarLyricPlugin? = null
     private var audioHapticsBridge: AudioHapticsBridge? = null
     private var subtitleDirectoryPicker: SubtitleDirectoryPicker? = null
     private val screenAwakeChannelName = "com.meteor.kikoeruflutter/screen_awake"
@@ -28,6 +29,13 @@ class MainActivity : AudioServiceActivity() {
         )
         floatingLyricPlugin?.attachChannel(channel)
         channel.setMethodCallHandler(floatingLyricPlugin)
+
+        // 注册魅族 Flyme 状态栏歌词插件
+        statusBarLyricPlugin = StatusBarLyricPlugin.getInstance(this)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            StatusBarLyricPlugin.CHANNEL
+        ).setMethodCallHandler(statusBarLyricPlugin)
         audioHapticsBridge = AudioHapticsBridge(
             context = this,
             messenger = flutterEngine.dartExecutor.binaryMessenger

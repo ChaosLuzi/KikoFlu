@@ -10,6 +10,7 @@ import '../models/audio_track.dart';
 import '../providers/audio_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/lyric_provider.dart';
+import '../providers/status_bar_lyric_provider.dart';
 import '../providers/player_lyric_style_provider.dart';
 import '../providers/settings_provider.dart';
 import '../screens/audio_player_screen.dart';
@@ -58,6 +59,9 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
 
     // 启用自动字幕加载器
     ref.watch(lyricAutoLoaderProvider);
+    if (Platform.isAndroid) {
+      ref.watch(statusBarLyricEnabledProvider);
+    }
 
     final player = currentTrack.when(
       data: (track) {
